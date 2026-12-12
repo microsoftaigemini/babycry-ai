@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+ml_training/.venv/
+ml_training/__pycache__/
+ml_training/checkpoints/
+ml_training/data/
+
+# Build outputs
+dist/
+dev-dist/
+.vite/
+
+# Android generated build artifacts
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+
+# Logs & OS
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
