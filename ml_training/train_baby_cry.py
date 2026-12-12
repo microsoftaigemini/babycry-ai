@@ -1,15 +1,17 @@
 """
-BabyCry AI — End-to-End PyTorch -> ONNX Multi-Dataset Training Pipeline
+BabyCry AI — End-to-End PyTorch -> ONNX Multi-Dataset Training Pipeline (SE-ResNet + 3-Ch Mel/Delta)
 
-Supports combining multiple open-source infant cry & non-cry corpora:
+Combines open-source infant cry & non-cry corpora:
   - Donate-a-Cry (hungry/, tired/, discomfort/, belly_pain/, burping/)
-  - HuggingFace baby_crying_sound (belly pain/, burping/, cold_hot/, discomfort/, hungry/, tired/, laugh/, noise/, silence/)
-  - Baidu Baby Cry Classification (hungry/, sleepy/, diaper/, uncomfortable/, awake/)
-  - ESC-50 environmental negatives (--esc50-dir) for robust Calm / Ambient rejection
+  - HuggingFace baby_crying_sound
+  - Baidu Baby Cry Classification (apache-2.0)
+  - ESC-50 environmental negatives (--esc50-dir)
 
-The exported ONNX model accepts a raw 1D Float32 waveform tensor of shape [1, 48000]
-(3.0s @ 16kHz mono PCM) and embeds MelSpectrogram + AmplitudeToDB + Frequency-Preserving
-Temporal Pooling CNN + Temperature-Scaled 6-class classifier.
+Features:
+  - Active-energy 3.0s window selection (avoids silent segments in long clips)
+  - Embedded MelSpectrogram + AmplitudeToDB + Temporal/Spectral Delta channels ([B, 3, 64, T])
+  - Residual Squeeze-and-Excitation CNN + Frequency-Preserving Mean/Max Temporal Pooling
+  - SpecAugment + Mixup + Balanced WeightedRandomSampler + Temperature Scaling
 """
 
 from __future__ import annotations
@@ -72,18 +74,46 @@ def set_seed(seed: int = 42) -> None:
     torch.cuda.manual_seed_all(seed)
 
 
-def pad_or_crop(waveform: np.ndarray, target_len: int = NUM_SAMPLES, random_crop: bool = False) -> np.ndarray:
-    """Pad shorter clips or crop longer clips to target_len (48,000 samples)."""
+def pad_or_crop(
+    waveform: np.ndarray,
+    target_len: int = NUM_SAMPLES,
+    random_crop: bool = False,
+    prefer_active: bool = False,
+) -> np.ndarray:
+    """Pad shorter clips or extract an active 3.0s (48,000-sample) window from longer clips."""
     length = len(waveform)
     if length == target_len:
         return waveform.astype(np.float32)
-    if length > target_len:
-        start = random.randint(0, length - target_len) if random_crop else (length - target_len) // 2
-        return waveform[start : start + target_len].astype(np.float32)
-    pad_total = target_len - length
-    pad_left = random.randint(0, pad_total) if random_crop else pad_total // 2
-    pad_right = pad_total - pad_left
-    return np.pad(waveform, (pad_left, pad_right), mode="constant").astype(np.float32)
+    if length < target_len:
+        pad_total = target_len - length
+        pad_left = random.randint(0, pad_total) if random_crop else pad_total // 2
+        pad_right = pad_total - pad_left
+        return np.pad(waveform, (pad_left, pad_right), mode="constant").astype(np.float32)
+
+    if prefer_active:
+        hop = 8_000  # 0.5s stride
+        starts = list(range(0, length - target_len + 1, hop))
+        if not starts:
+            starts = [0]
+        energies = np.array(
+            [float(np.mean(waveform[s : s + target_len] ** 2)) for s in starts],
+            dtype=np.float32,
+        )
+        max_e = float(np.max(energies))
+        if max_e > 1e-8:
+            if not random_crop:
+                best_start = starts[int(np.argmax(energies))]
+                return waveform[best_start : best_start + target_len].astype(np.float32)
+            # Sample among windows with >= 35% of peak window energy
+            active_starts = [s for s, e in zip(starts, energies) if e >= 0.35 * max_e]
+            if active_starts:
+                chosen = random.choice(active_starts)
+                jitter = random.randint(-2000, 2000)
+                chosen = max(0, min(length - target_len, chosen + jitter))
+                return waveform[chosen : chosen + target_len].astype(np.float32)
+
+    start = random.randint(0, length - target_len) if random_crop else (length - target_len) // 2
+    return waveform[start : start + target_len].astype(np.float32)
 
 
 def load_audio_16k_mono(file_path: Path) -> np.ndarray:
@@ -98,13 +128,11 @@ def load_audio_16k_mono(file_path: Path) -> np.ndarray:
 
 
 def waveform_fingerprint(wav: np.ndarray) -> str:
-    """Short content hash on quantized waveform to deduplicate identical clips across datasets."""
     quantized = np.round(wav[: min(len(wav), 16_000)], 3).tobytes()
     return hashlib.md5(quantized).hexdigest()
 
 
 def generate_synthetic_ambient(num_samples: int = NUM_SAMPLES) -> np.ndarray:
-    """Generate diverse non-cry ambient / household negative audio for class 5 (Calm / Ambient)."""
     white = np.random.randn(num_samples).astype(np.float32)
     b = np.array([0.049922035, -0.095993537, 0.050612699, -0.004408786], dtype=np.float32)
     pink = np.convolve(white, b, mode="same")
@@ -138,7 +166,7 @@ def generate_synthetic_ambient(num_samples: int = NUM_SAMPLES) -> np.ndarray:
 
 
 class BabyCryDataset(Dataset):
-    """Dataset with fast waveform augmentations (time-shift, resample pitch/tempo shift, SNR noise, gain)."""
+    """Dataset with active-window selection and waveform augmentations."""
 
     def __init__(self, samples: List[Tuple[np.ndarray, int]], augment: bool = False) -> None:
         self.samples = samples
@@ -153,57 +181,89 @@ class BabyCryDataset(Dataset):
             shift = random.randint(-max_shift, max_shift)
             wav = np.roll(wav, shift)
 
-        # Fast pitch/tempo perturbation (+/- ~1.3 semitones) via linear resampling
         if label != 5 and random.random() < 0.35:
             scale = random.uniform(0.92, 1.08)
             new_len = max(1, int(len(wav) / scale))
             idx_src = np.linspace(0, len(wav) - 1, new_len, dtype=np.float32)
             wav_shifted = np.interp(idx_src, np.arange(len(wav), dtype=np.float32), wav).astype(np.float32)
-            wav = pad_or_crop(wav_shifted, NUM_SAMPLES, random_crop=True)
+            wav = pad_or_crop(wav_shifted, NUM_SAMPLES, random_crop=True, prefer_active=False)
 
         if random.random() < 0.7:
-            snr_db = random.uniform(14.0, 32.0)
+            snr_db = random.uniform(12.0, 30.0)
             sig_rms = np.sqrt(np.mean(wav ** 2) + 1e-9)
             noise_rms = sig_rms / (10.0 ** (snr_db / 20.0))
             noise = np.random.randn(len(wav)).astype(np.float32) * noise_rms
             wav = wav + noise
 
-        if random.random() < 0.6:
+        if random.random() < 0.65:
             wav = wav * random.uniform(0.65, 1.25)
 
         return np.clip(wav, -1.0, 1.0).astype(np.float32)
 
     def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor]:
         raw_wav, label = self.samples[idx]
-        wav = pad_or_crop(raw_wav, NUM_SAMPLES, random_crop=self.augment)
+        wav = pad_or_crop(
+            raw_wav,
+            NUM_SAMPLES,
+            random_crop=self.augment,
+            prefer_active=(label != 5),
+        )
         if self.augment:
             wav = self._augment_waveform(wav, label)
         return torch.from_numpy(wav), torch.tensor(label, dtype=torch.long)
 
 
-class ConvBlock(nn.Module):
-    def __init__(self, in_ch: int, out_ch: int, pool: Tuple[int, int] = (2, 2), dropout: float = 0.12) -> None:
+class SqueezeExcite(nn.Module):
+    def __init__(self, channels: int, reduction: int = 4) -> None:
         super().__init__()
-        self.block = nn.Sequential(
+        mid = max(8, channels // reduction)
+        self.fc = nn.Sequential(
+            nn.Conv2d(channels, mid, kernel_size=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(mid, channels, kernel_size=1),
+            nn.Sigmoid(),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        w = x.mean(dim=(-2, -1), keepdim=True)
+        return x * self.fc(w)
+
+
+class SEResBlock(nn.Module):
+    def __init__(self, in_ch: int, out_ch: int, pool: Tuple[int, int] = (2, 2), dropout: float = 0.1) -> None:
+        super().__init__()
+        self.conv = nn.Sequential(
             nn.Conv2d(in_ch, out_ch, kernel_size=3, padding=1, bias=False),
             nn.BatchNorm2d(out_ch),
             nn.ReLU(inplace=True),
             nn.Conv2d(out_ch, out_ch, kernel_size=3, padding=1, bias=False),
             nn.BatchNorm2d(out_ch),
-            nn.ReLU(inplace=True),
-            nn.MaxPool2d(kernel_size=pool),
-            nn.Dropout2d(p=dropout),
         )
+        self.shortcut = (
+            nn.Sequential(
+                nn.Conv2d(in_ch, out_ch, kernel_size=1, bias=False),
+                nn.BatchNorm2d(out_ch),
+            )
+            if in_ch != out_ch
+            else nn.Identity()
+        )
+        self.se = SqueezeExcite(out_ch)
+        self.act = nn.ReLU(inplace=True)
+        self.pool = nn.MaxPool2d(kernel_size=pool)
+        self.drop = nn.Dropout2d(p=dropout)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.block(x)
+        out = self.se(self.conv(x)) + self.shortcut(x)
+        out = self.act(out)
+        out = self.pool(out)
+        return self.drop(out)
 
 
 class BabyCryClassifier(nn.Module):
     """
-    End-to-End Waveform-to-Emotion Classifier.
-    Preserves 4 frequency sub-bands with temporal Mean+Max statistics pooling so
-    pitch height (belly pain vs sleepy) and burst cadence (burping vs hungry) remain separable.
+    End-to-End 3-Channel (Mel + DeltaTime + DeltaFreq) SE-ResNet Classifier.
+    Input: raw [B, 48000] 16kHz Float32 waveform.
+    Output: [B, 6] temperature-scaled logits.
     """
 
     def __init__(self, num_classes: int = len(CLASS_NAMES)) -> None:
@@ -231,20 +291,26 @@ class BabyCryClassifier(nn.Module):
         win = self.mel_spec.spectrogram.window.unsqueeze(0)
         self.register_buffer("stft_cos_kernel", (torch.cos(angles) * win).unsqueeze(1))
         self.register_buffer("stft_sin_kernel", (torch.sin(angles) * win).unsqueeze(1))
+
+        # Fixed temporal and spectral finite-difference kernels (ONNX opset-17 safe)
+        dt_k = torch.tensor([[[[-0.5, 0.0, 0.5]]]], dtype=torch.float32)
+        df_k = torch.tensor([[[[-0.5], [0.0], [0.5]]]], dtype=torch.float32)
+        self.register_buffer("delta_t_kernel", dt_k)
+        self.register_buffer("delta_f_kernel", df_k)
         self.register_buffer("temperature", torch.ones(1, dtype=torch.float32))
 
         self.features = nn.Sequential(
-            ConvBlock(1, 24, pool=(2, 2), dropout=0.08),
-            ConvBlock(24, 48, pool=(2, 2), dropout=0.10),
-            ConvBlock(48, 96, pool=(2, 2), dropout=0.15),
-            ConvBlock(96, 128, pool=(2, 2), dropout=0.15),
+            SEResBlock(3, 32, pool=(2, 2), dropout=0.05),
+            SEResBlock(32, 64, pool=(2, 2), dropout=0.10),
+            SEResBlock(64, 128, pool=(2, 2), dropout=0.15),
+            SEResBlock(128, 160, pool=(2, 2), dropout=0.15),
         )
-        # 4 frequency bands x 128 channels x 2 (mean + max over time) = 1024 features
+        # 4 frequency sub-bands x 160 channels x 2 (mean + max over time) = 1280
         self.classifier = nn.Sequential(
-            nn.Linear(128 * 4 * 2, 128),
+            nn.Linear(160 * 4 * 2, 192),
             nn.ReLU(inplace=True),
-            nn.Dropout(p=0.30),
-            nn.Linear(128, num_classes),
+            nn.Dropout(p=0.35),
+            nn.Linear(192, num_classes),
         )
 
     def _compute_mel_onnx_safe(self, waveform: torch.Tensor) -> torch.Tensor:
@@ -255,28 +321,35 @@ class BabyCryClassifier(nn.Module):
         power_spec = real * real + imag * imag
         return torch.matmul(self.mel_spec.mel_scale.fb.t(), power_spec)
 
-    def forward(self, waveform: torch.Tensor) -> torch.Tensor:
+    def extract_spectrogram(self, waveform: torch.Tensor) -> torch.Tensor:
         if torch.onnx.is_in_onnx_export():
             mel = self._compute_mel_onnx_safe(waveform)
         else:
             mel = self.mel_spec(waveform)
         mel_db = self.amplitude_to_db(mel)
-
         mean = mel_db.mean(dim=(-2, -1), keepdim=True)
         std = mel_db.std(dim=(-2, -1), keepdim=True) + 1e-5
-        norm_mel = (mel_db - mean) / std
+        return (mel_db - mean) / std
 
+    def forward_from_mel(self, norm_mel: torch.Tensor) -> torch.Tensor:
+        x0 = norm_mel.unsqueeze(1)  # [B, 1, 64, T]
+        dt = F.conv2d(x0, self.delta_t_kernel, padding=(0, 1))
+        df = F.conv2d(x0, self.delta_f_kernel, padding=(1, 0))
+        x = torch.cat([x0, dt, df], dim=1)  # [B, 3, 64, T]
+
+        x = self.features(x)  # [B, 160, 4, T']
+        mean_t = x.mean(dim=-1)
+        max_t = x.amax(dim=-1)
+        pooled = torch.cat([mean_t, max_t], dim=1)
+        flat = pooled.reshape(pooled.size(0), -1)
+        logits = self.classifier(flat)
+        return logits / self.temperature
+
+    def forward(self, waveform: torch.Tensor) -> torch.Tensor:
+        norm_mel = self.extract_spectrogram(waveform)
         if self.training and not torch.onnx.is_in_onnx_export():
             norm_mel = self.spec_augment(norm_mel)
-
-        x = norm_mel.unsqueeze(1)  # [B, 1, 64, T]
-        x = self.features(x)  # [B, 128, 4, T']
-        mean_t = x.mean(dim=-1)  # [B, 128, 4]
-        max_t = x.amax(dim=-1)  # [B, 128, 4]
-        pooled = torch.cat([mean_t, max_t], dim=1)  # [B, 256, 4]
-        flat = pooled.reshape(pooled.size(0), -1)  # [B, 1024]
-        logits = self.classifier(flat)  # [B, 6]
-        return logits / self.temperature
+        return self.forward_from_mel(norm_mel)
 
 
 def load_directory_into_samples(
@@ -298,8 +371,7 @@ def load_directory_into_samples(
             continue
         label = FOLDER_TO_CLASS_INDEX[folder_key]
         files = [p for p in sub.rglob("*") if p.is_file() and p.suffix.lower() in supported_exts]
-        added_here = 0
-        dups_here = 0
+        added_here, dups_here = 0, 0
         for fpath in files:
             try:
                 wav = load_audio_16k_mono(fpath)
@@ -325,7 +397,7 @@ def load_esc50_negatives(
     esc50_dir: Path,
     samples: List[Tuple[np.ndarray, int]],
     seen_hashes: set,
-    max_clips: int = 240,
+    max_clips: int = 260,
 ) -> int:
     meta_csv = esc50_dir / "meta" / "esc50.csv"
     audio_dir = esc50_dir / "audio"
@@ -336,7 +408,6 @@ def load_esc50_negatives(
     candidates: List[Path] = []
     with open(meta_csv, "r", encoding="utf-8") as f:
         for row in csv.DictReader(f):
-            # Exclude crying_baby so non-cry negative class stays pure
             if row.get("category") == "crying_baby":
                 continue
             fname = row.get("filename")
@@ -463,13 +534,11 @@ def train(args: argparse.Namespace) -> None:
     counts = np.bincount(train_labels, minlength=len(CLASS_NAMES)).astype(np.float32)
     counts = np.maximum(counts, 1.0)
 
-    # Strong class balancing (pow=0.90) so minority cry classes (burping/belly_pain/tired)
-    # get genuine gradient signal alongside majority hungry & ambient classes.
     inv_freq = len(train_labels) / (len(CLASS_NAMES) * counts)
-    sample_weights = np.array([inv_freq[lbl] ** 0.90 for lbl in train_labels], dtype=np.float64)
+    sample_weights = np.array([inv_freq[lbl] ** 0.88 for lbl in train_labels], dtype=np.float64)
     sampler = WeightedRandomSampler(
         weights=torch.from_numpy(sample_weights),
-        num_samples=max(len(train_samples), 960),
+        num_samples=max(len(train_samples), 1080),
         replacement=True,
     )
 
@@ -488,15 +557,30 @@ def train(args: argparse.Namespace) -> None:
 
     best_score = -1.0
     best_state = None
+    mixup_until = int(args.epochs * 0.72)
 
     for epoch in range(1, args.epochs + 1):
         model.train()
         train_loss, seen = 0.0, 0
+        use_mixup = epoch <= mixup_until
+
         for wavs, targets in train_loader:
             wavs, targets = wavs.to(device), targets.to(device)
             optimizer.zero_grad()
-            logits = model(wavs)
-            loss = criterion(logits, targets)
+
+            if use_mixup and random.random() < 0.45:
+                lam = float(np.random.beta(0.25, 0.25))
+                perm = torch.randperm(wavs.size(0), device=device)
+                with torch.no_grad():
+                    mel_a = model.extract_spectrogram(wavs)
+                mel_a = model.spec_augment(mel_a)
+                mixed_mel = lam * mel_a + (1.0 - lam) * mel_a[perm]
+                logits = model.forward_from_mel(mixed_mel)
+                loss = lam * criterion(logits, targets) + (1.0 - lam) * criterion(logits, targets[perm])
+            else:
+                logits = model(wavs)
+                loss = criterion(logits, targets)
+
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=3.0)
             optimizer.step()
@@ -520,7 +604,7 @@ def train(args: argparse.Namespace) -> None:
         avg_val_loss = val_loss / max(len(val_ds), 1)
         acc = float(np.mean(np.array(all_preds) == np.array(all_targets)))
         macro_f1 = float(f1_score(all_targets, all_preds, average="macro", zero_division=0))
-        score = 0.65 * macro_f1 + 0.35 * acc
+        score = 0.60 * macro_f1 + 0.40 * acc
 
         print(
             f"Epoch {epoch:02d}/{args.epochs} | "
@@ -572,7 +656,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--data-dir", type=str, required=True, help="Primary dataset folder.")
     parser.add_argument("--extra-dirs", type=str, nargs="*", default=[], help="Additional labeled dataset folders.")
     parser.add_argument("--esc50-dir", type=str, default="", help="Optional ESC-50 folder for non-cry negatives.")
-    parser.add_argument("--esc50-max", type=int, default=240, help="Max ESC-50 environmental clips to include.")
+    parser.add_argument("--esc50-max", type=int, default=260, help="Max ESC-50 environmental clips to include.")
     parser.add_argument(
         "--output",
         type=str,
@@ -580,9 +664,9 @@ def parse_args() -> argparse.Namespace:
         help="Destination ONNX model path.",
     )
     parser.add_argument("--checkpoint", type=str, default="checkpoints/baby_cry_best.pt", help="Optional .pt path.")
-    parser.add_argument("--epochs", type=int, default=25)
-    parser.add_argument("--batch-size", type=int, default=16)
-    parser.add_argument("--lr", type=float, default=8e-4)
+    parser.add_argument("--epochs", type=int, default=32)
+    parser.add_argument("--batch-size", type=int, default=24)
+    parser.add_argument("--lr", type=float, default=9e-4)
     parser.add_argument("--val-split", type=float, default=0.2)
     parser.add_argument("--ambient-samples", type=int, default=90)
     parser.add_argument("--seed", type=int, default=42)

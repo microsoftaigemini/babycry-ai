@@ -19,6 +19,19 @@ let session: ort.InferenceSession | null = null;
 let inputName = 'audio_waveform';
 let outputName = 'emotion_logits';
 
+async function fetchModelBytes(modelUrl: string): Promise<Uint8Array> {
+  try {
+    const res = await fetch(modelUrl);
+    if (!res.ok) throw new Error(`HTTP ${res.status} fetching ONNX model`);
+    return new Uint8Array(await res.arrayBuffer());
+  } catch {
+    // Fallback bypasses HTTP disk cache when browser cache quota is tight
+    const res = await fetch(modelUrl, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status} fetching ONNX model`);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+}
+
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
 
@@ -29,7 +42,8 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       ort.env.wasm.simd = true;
 
       if (!session) {
-        session = await ort.InferenceSession.create(msg.modelUrl, {
+        const modelBytes = await fetchModelBytes(msg.modelUrl);
+        session = await ort.InferenceSession.create(modelBytes, {
           executionProviders: ['wasm'],
           graphOptimizationLevel: 'all',
         });

@@ -117,16 +117,18 @@ export const CryHistoryPanel: React.FC<CryHistoryPanelProps> = ({
   const hasAnyHistory = episodes.length > 0 || careEvents.length > 0;
 
   return (
-    <section className="rounded-3xl border border-slate-800/80 bg-slate-900/65 p-5 shadow-xl backdrop-blur">
+    <section className="rounded-3xl border border-orange-100 bg-white/90 p-5 shadow-lg shadow-orange-950/5 backdrop-blur dark:border-slate-800/80 dark:bg-slate-900/65 dark:shadow-xl">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-300">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
             <Calendar className="h-4 w-4" />
           </div>
           <div>
-            <h3 className="text-base font-semibold text-white">Cry &amp; Care History</h3>
-            <p className="text-xs text-slate-400">
-              Private on-device log · {summary.dateLabel}
+            <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+              Cry &amp; Care Log
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Saved privately on this device · {summary.dateLabel}
             </p>
           </div>
         </div>
@@ -136,7 +138,7 @@ export const CryHistoryPanel: React.FC<CryHistoryPanelProps> = ({
             type="button"
             disabled={!hasAnyHistory}
             onClick={handleExportJson}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-950/60 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700/80 dark:bg-slate-950/60 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <Download className="h-3.5 w-3.5" />
             JSON
@@ -145,7 +147,7 @@ export const CryHistoryPanel: React.FC<CryHistoryPanelProps> = ({
             type="button"
             disabled={episodes.length === 0}
             onClick={handleExportCsv}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-950/60 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700/80 dark:bg-slate-950/60 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <FileSpreadsheet className="h-3.5 w-3.5" />
             CSV
@@ -156,8 +158,8 @@ export const CryHistoryPanel: React.FC<CryHistoryPanelProps> = ({
             onClick={() => void handleClear()}
             className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
               confirmClear
-                ? 'border-rose-500 bg-rose-500/20 text-rose-200'
-                : 'border-slate-700/80 bg-slate-950/60 text-slate-300 hover:border-rose-500/50 hover:text-rose-300'
+                ? 'border-rose-400 bg-rose-50 text-rose-700 dark:border-rose-500 dark:bg-rose-500/20 dark:text-rose-200'
+                : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-rose-300 hover:text-rose-600 dark:border-slate-700/80 dark:bg-slate-950/60 dark:text-slate-300 dark:hover:border-rose-500/50 dark:hover:text-rose-300'
             }`}
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -167,17 +169,19 @@ export const CryHistoryPanel: React.FC<CryHistoryPanelProps> = ({
       </div>
 
       {/* Quick-Log Care Context Strip */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800/80 bg-slate-950/55 px-3.5 py-2.5">
-        <span className="text-[11px] font-medium text-slate-400">Quick-Log Care:</span>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 dark:border-slate-800/80 dark:bg-slate-950/55">
+        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          Quick-Log Care:
+        </span>
         <div className="flex flex-wrap items-center gap-1.5">
           {CARE_CHIPS.map((chip) => (
             <button
               key={chip.type}
               type="button"
               onClick={() => void onLogCareEvent(chip.type)}
-              className="inline-flex items-center gap-1 rounded-full border border-slate-700/80 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:border-sky-500/50 hover:text-sky-300"
+              className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:border-rose-300 hover:text-rose-600 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-sky-500/50 dark:hover:text-sky-300"
             >
-              <Plus className="h-3 w-3 text-sky-400" />
+              <Plus className="h-3 w-3 text-rose-500 dark:text-sky-400" />
               {chip.label}
             </button>
           ))}
@@ -186,23 +190,29 @@ export const CryHistoryPanel: React.FC<CryHistoryPanelProps> = ({
 
       {/* Compact 3-up Summary Strip */}
       <div className="mb-4 grid grid-cols-3 gap-2.5">
-        <div className="rounded-2xl border border-slate-800/80 bg-slate-950/60 p-3">
-          <div className="text-[11px] text-slate-400">Today&apos;s Episodes</div>
-          <div className="mt-1 font-mono text-xl font-bold text-white">
+        <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800/80 dark:bg-slate-950/60">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+            Episodes
+          </div>
+          <div className="mt-1 font-mono text-xl font-bold text-slate-900 dark:text-white">
             {summary.totalEpisodes}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-800/80 bg-slate-950/60 p-3">
-          <div className="text-[11px] text-slate-400">Cry Duration</div>
-          <div className="mt-1 font-mono text-xl font-bold text-white">
+        <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800/80 dark:bg-slate-950/60">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+            Cry Duration
+          </div>
+          <div className="mt-1 font-mono text-xl font-bold text-slate-900 dark:text-white">
             {summary.totalDurationMs > 0
               ? formatShortDuration(summary.totalDurationMs)
               : '0s'}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-800/80 bg-slate-950/60 p-3">
-          <div className="text-[11px] text-slate-400">Top Need</div>
-          <div className="mt-1 truncate text-sm font-bold text-sky-300">
+        <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800/80 dark:bg-slate-950/60">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+            Top Need
+          </div>
+          <div className="mt-1 truncate text-sm font-bold text-rose-600 dark:text-sky-300">
             {summary.mostFrequentEmotion
               ? CRY_CLASS_META[summary.mostFrequentEmotion].shortLabel
               : 'None'}
@@ -211,10 +221,10 @@ export const CryHistoryPanel: React.FC<CryHistoryPanelProps> = ({
       </div>
 
       {/* 24-Hour Cry Activity Timeline */}
-      <div className="mb-4 rounded-2xl border border-slate-800/80 bg-slate-950/60 p-3.5">
-        <div className="mb-2 flex items-center justify-between text-xs text-slate-400">
-          <span className="flex items-center gap-1.5 font-medium text-slate-300">
-            <BarChart3 className="h-3.5 w-3.5 text-sky-400" />
+      <div className="mb-4 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-slate-800/80 dark:bg-slate-950/60">
+        <div className="mb-2 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+          <span className="flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300">
+            <BarChart3 className="h-3.5 w-3.5 text-rose-500 dark:text-sky-400" />
             24-Hour Cry Pattern
           </span>
           <span className="font-mono text-[11px]">00:00 → 23:00</span>
@@ -234,8 +244,8 @@ export const CryHistoryPanel: React.FC<CryHistoryPanelProps> = ({
                 <div
                   className={`w-full rounded-t transition-all ${
                     b.count > 0
-                      ? 'bg-gradient-to-t from-sky-500/75 to-indigo-400'
-                      : 'bg-slate-800/70'
+                      ? 'bg-gradient-to-t from-rose-400 to-orange-300 dark:from-sky-500/75 dark:to-indigo-400'
+                      : 'bg-slate-200 dark:bg-slate-800/70'
                   }`}
                   style={{ height: `${heightPct}%` }}
                 />
@@ -243,7 +253,7 @@ export const CryHistoryPanel: React.FC<CryHistoryPanelProps> = ({
             );
           })}
         </div>
-        <div className="mt-1 flex justify-between font-mono text-[10px] text-slate-500">
+        <div className="mt-1 flex justify-between font-mono text-[10px] text-slate-400 dark:text-slate-500">
           <span>00</span>
           <span>06</span>
           <span>12</span>
@@ -258,7 +268,7 @@ export const CryHistoryPanel: React.FC<CryHistoryPanelProps> = ({
           {careEvents.slice(0, 6).map((ev) => (
             <span
               key={ev.id}
-              className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] text-emerald-200"
+              className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200"
             >
               {ev.type.toUpperCase()} ·{' '}
               {new Date(ev.timestamp).toLocaleTimeString([], {
@@ -270,11 +280,10 @@ export const CryHistoryPanel: React.FC<CryHistoryPanelProps> = ({
         </div>
       )}
 
-      {/* Episode Table / List with Caregiver Feedback */}
+      {/* Episode List with Caregiver Feedback */}
       {episodes.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-950/40 px-4 py-6 text-center text-xs text-slate-400">
-          No cry episodes logged yet. Episodes record automatically when sound above the
-          gate resolves back to Calm.
+        <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-6 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-400">
+          No cry episodes logged yet. Sustained cries are saved automatically when baby calms down.
         </div>
       ) : (
         <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
@@ -293,7 +302,7 @@ export const CryHistoryPanel: React.FC<CryHistoryPanelProps> = ({
             return (
               <div
                 key={ep.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800/90 bg-slate-950/60 px-3.5 py-2.5 text-sm"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 text-sm dark:border-slate-800/90 dark:bg-slate-950/60"
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span
@@ -306,13 +315,13 @@ export const CryHistoryPanel: React.FC<CryHistoryPanelProps> = ({
                       (was {ep.dominantEmotion})
                     </span>
                   )}
-                  <span className="font-mono text-[11px] text-slate-400">
+                  <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                     {dateStr} · {timeStr}
                   </span>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-[11px] text-slate-300">
+                  <span className="font-mono text-[11px] text-slate-600 dark:text-slate-300">
                     {formatShortDuration(ep.durationMs)} · {Math.round(ep.confidence * 100)}%
                   </span>
 
@@ -322,8 +331,8 @@ export const CryHistoryPanel: React.FC<CryHistoryPanelProps> = ({
                     title="Confirm detected emotion was accurate"
                     className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] transition ${
                       ep.userFeedback === 'confirmed'
-                        ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-300'
-                        : 'border-slate-700 bg-slate-900 text-slate-400 hover:border-emerald-500/50 hover:text-emerald-300'
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/60 dark:bg-emerald-500/20 dark:text-emerald-300'
+                        : 'border-slate-200 bg-white text-slate-500 hover:border-emerald-300 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-emerald-500/50 dark:hover:text-emerald-300'
                     }`}
                   >
                     <Check className="h-3 w-3" />
@@ -336,7 +345,7 @@ export const CryHistoryPanel: React.FC<CryHistoryPanelProps> = ({
                     onChange={(e) =>
                       void handleCorrect(ep, e.target.value as CryClassLabel)
                     }
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-300 focus:border-sky-500 focus:outline-none"
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-700 focus:border-rose-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:focus:border-sky-500"
                   >
                     {CRY_CLASSES.filter((c) => c !== 'Calm / Ambient').map((cls) => (
                       <option key={cls} value={cls}>

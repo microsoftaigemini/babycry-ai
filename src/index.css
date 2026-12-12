@@ -5,10 +5,18 @@
 @layer base {
   html,
   body {
-    background-color: #060b16;
-    color: #f1f5f9;
     overscroll-behavior-y: contain;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  html {
+    background-color: #fff8f3;
+    color: #1e293b;
+  }
+
+  html.dark {
+    background-color: #060b16;
+    color: #f1f5f9;
   }
 }
 
@@ -28,7 +36,6 @@
   animation: gentle-pulse-ring 2.6s ease-in-out infinite;
 }
 
-/* Custom subtle range slider */
 input[type='range'].nursery-slider {
   -webkit-appearance: none;
   appearance: none;
@@ -38,6 +45,10 @@ input[type='range'].nursery-slider {
 input[type='range'].nursery-slider::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.35);
+}
+
+.dark input[type='range'].nursery-slider::-webkit-slider-runnable-track {
   background: rgba(51, 65, 85, 0.7);
 }
 
@@ -47,8 +58,14 @@ input[type='range'].nursery-slider::-webkit-slider-thumb {
   height: 16px;
   width: 16px;
   border-radius: 9999px;
+  background: #fb7185;
+  border: 2px solid #ffffff;
+  margin-top: -5px;
+  box-shadow: 0 2px 8px rgba(251, 113, 133, 0.4);
+}
+
+.dark input[type='range'].nursery-slider::-webkit-slider-thumb {
   background: #38bdf8;
   border: 2px solid #0f172a;
-  margin-top: -5px;
   box-shadow: 0 0 10px rgba(56, 189, 248, 0.45);
 }

@@ -50,10 +50,12 @@ export default defineConfig({
         globIgnores: [
           '**/ort/*asyncify*',
           '**/ort/*jspi*',
+          '**/ort/*jsep*',
           '**/ort/*.webgl*',
           '**/ort/*.webgpu*',
           '**/ort/ort.all*',
           '**/ort/ort.node*',
+          '**/assets/*jsep*',
         ],
         maximumFileSizeToCacheInBytes: 40 * 1024 * 1024,
         runtimeCaching: [
